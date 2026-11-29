@@ -23,8 +23,19 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Extract project ZIP
+        run: |
+          unzip -o "RouterOne v2.zip" -d extracted
+          find extracted -name gradlew -type f
+
       - name: Build APK
         run: |
+          PROJECT_DIR=$(dirname "$(find extracted -name gradlew -type f | head -n 1)")
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: gradlew not found inside ZIP"
+            exit 1
+          fi
+          cd "$PROJECT_DIR"
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
@@ -32,5 +43,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: RouterOne-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: extracted/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
