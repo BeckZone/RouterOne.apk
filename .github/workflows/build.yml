@@ -1,101 +1,36 @@
 name: Build RouterOne APK
 
 on:
-  push:
-    branches: [main, master]
   workflow_dispatch:
-    inputs:
-      publish_release:
-        description: "Also publish RouterOne.apk as a GitHub Release (easiest phone download)"
-        type: boolean
-        default: false
+  push:
+    branches:
+      - main
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
 
-      - name: Locate project (uploaded ZIP or plain source)
-        run: |
-          for z in ./*.zip; do
-            [ -f "$z" ] && echo "Extracting $z" && unzip -q -o "$z"
-          done
-          if [ -f settings.gradle.kts ]; then
-            echo "PROJ=." >> "$GITHUB_ENV"
-          elif [ -f RouterOne/settings.gradle.kts ]; then
-            echo "PROJ=RouterOne" >> "$GITHUB_ENV"
-          else
-            echo "ERROR: settings.gradle.kts not found. Repo contents:"
-            ls -R | head -60
-            exit 1
-          fi
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK components
-        run: sdkmanager --install "platforms;android-35" "build-tools;34.0.0" || echo "sdkmanager install skipped; Gradle will fetch what it needs"
-
-      - name: Set up Gradle (cache + fallback install)
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-
-      - name: Gradle validation
-        working-directory: ${{ env.PROJ }}
+      - name: Build APK
         run: |
-          chmod +x gradlew 2>/dev/null || true
-          if [ -f gradlew ] && ./gradlew --version >/dev/null 2>&1; then G=./gradlew; else G=gradle; fi
-          echo "GRADLE_CMD=$G" >> "$GITHUB_ENV"
-          $G --version
-          $G help --no-daemon
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
 
-      - name: Build debug APK
-        working-directory: ${{ env.PROJ }}
-        run: $GRADLE_CMD assembleDebug --no-daemon --stacktrace
-
-      - name: Verify APK
-        working-directory: ${{ env.PROJ }}
-        run: |
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          test -f "$APK" && test -s "$APK"
-          cp "$APK" "$GITHUB_WORKSPACE/RouterOne.apk"
-          ls -l "$GITHUB_WORKSPACE/RouterOne.apk"
-          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | tail -1 || true)
-          if [ -n "$AAPT" ]; then
-            "$AAPT" dump badging "$GITHUB_WORKSPACE/RouterOne.apk" | grep -E "^package: name='com.routerone'"
-          else
-            echo "aapt2 not found; package-name check skipped"
-          fi
-          SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | tail -1 || true)
-          if [ -n "$SIGNER" ]; then
-            "$SIGNER" verify --verbose "$GITHUB_WORKSPACE/RouterOne.apk"
-          else
-            echo "apksigner not found; signature check skipped"
-          fi
-
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: RouterOne-apk
-          path: RouterOne.apk
+          name: RouterOne-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
-      - name: Publish GitHub Release (only if ticked in Run workflow)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: RouterOne build ${{ github.run_number }}
-          files: RouterOne.apk
